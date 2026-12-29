@@ -61,6 +61,21 @@ final class TestRepository: Sendable {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    /// Adds commits to a branch exactly as they are. `git commit` would tidy up the message.
+    func add(_ commits: RawCommit..., to branch: String = "main") async throws { try await add(commits, to: branch) }
+
+    func add(_ commits: [RawCommit], to branch: String = "main") async throws {
+        var stream = Data()
+        for (index, commit) in commits.enumerated() {
+            stream += Data("commit refs/heads/\(branch)\nauthor \(commit.author)\ncommitter \(commit.committer)\n".utf8)
+            if let encoding = commit.encoding { stream += Data("encoding \(encoding)\n".utf8) }
+            stream += Data("data \(commit.message.count)\n".utf8) + commit.message + Data("\n".utf8)
+            if index == 0, try await !git("branch", "--list", branch).isEmpty { stream += Data("from refs/heads/\(branch)^0\n".utf8) }
+            for parent in commit.merged { stream += Data("merge \(parent)\n".utf8) }
+        }
+        try await git("fast-import", "--quiet", input: stream)
+    }
+
     func write(_ name: String, _ text: String) {
         try! Data(text.utf8).write(to: url.appending(path: name))
     }
@@ -85,6 +100,23 @@ final class TestRepository: Sendable {
         let url = URL(filePath: NSTemporaryDirectory()).appending(path: "git-wrapper-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return TestRepository(url: url)
+    }
+}
+
+/// A commit as `git fast-import` takes it.
+struct RawCommit {
+    var message: Data
+    /// With the seconds since 1970, and the time zone.
+    var author = "Ann <ann@example.com> 1700000000 +0100"
+    var committer: String
+    /// The encoding of the message and of the names. nil: UTF-8.
+    var encoding: String?
+    /// Other parents than the commit before it.
+    var merged: [String] = []
+
+    init(_ message: String, at seconds: Int = 1_700_000_000) {
+        self.message = Data(message.utf8)
+        committer = "Carl <carl@example.com> \(seconds) +0000"
     }
 }
 
