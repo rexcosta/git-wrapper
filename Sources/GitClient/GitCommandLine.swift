@@ -118,12 +118,16 @@ struct GitCommandLine: Git.Client {
     func push(at directory: URL) async throws(Git.Error) {
         var arguments = ["push"]
         if let branch = try await currentBranch(at: directory) {
-            let upstream = try await attempt(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], at: directory)
-            let name = String(decoding: upstream.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            // The upstream's full name on its remote: "refs/heads/feature/x" for origin/feature/x. Empty without one, and
+            // when it is gone from the remote: what a plain push does then depends on the person's `push.default`.
+            let name = "refs/heads/\(branch)"
+            let format = "%(if:equals=[gone])%(upstream:track)%(then)%(else)%(upstream:remoteref)%(end)"
+            let output = try await run(["for-each-ref", "--format=\(format)", name], at: directory)
+            let upstream = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .newlines)
             // A branch's first push, or the first push of a branch whose upstream has another name (one started from
             // origin/main), publishes it on origin under its own name. HEAD, not the name: git would read a name that
             // starts with "-" as an option.
-            if upstream.exitCode != 0 || !name.hasSuffix("/\(branch)") { arguments += ["--set-upstream", "origin", "HEAD"] }
+            if upstream != name { arguments += ["--set-upstream", "origin", "HEAD"] }
         }
         _ = try await run(batchSSH(at: directory) + arguments, timeout: settings.longTimeout, at: directory)
     }
