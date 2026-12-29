@@ -115,6 +115,33 @@ import Testing
         #expect(try await remote.git("branch", "--list", "topic").contains("topic"))
     }
 
+    /// "feature/topic" ends with "/topic", but it is another name.
+    @Test func aBranchWhoseUpstreamOnlyEndsWithItsNameIsPublishedUnderItsOwnName() async throws {
+        let (remote, clone) = try await remoteAndClone()
+        try await clone.git("push", "origin", "main:refs/heads/feature/topic")
+        try await clone.git("switch", "-c", "topic", "origin/feature/topic")   // its upstream is origin/feature/topic
+        clone.write("topic.txt", "t\n")
+        try await clone.client.stage(["topic.txt"], at: clone.url)
+        try await clone.client.commit(message: "topic", at: clone.url)
+        try await clone.client.push(at: clone.url)
+        #expect(try await clone.client.status(at: clone.url).upstream == "origin/topic")
+        #expect(try await remote.git("log", "-1", "--format=%s", "topic") == "topic\n")
+        #expect(try await remote.git("log", "-1", "--format=%s", "feature/topic") == "first\n")
+    }
+
+    /// Whatever the person's `push.default` is: with "matching", a plain `git push` would send nothing, and not fail.
+    @Test(arguments: ["simple", "matching", "nothing"])
+    func aBranchThatIsGoneFromItsRemoteIsPublishedAgain(pushDefault: String) async throws {
+        let (remote, clone) = try await remoteAndClone()
+        try await clone.git("config", "push.default", pushDefault)
+        try await clone.git("switch", "-c", "topic")
+        try await clone.client.push(at: clone.url)
+        try await clone.git("push", "origin", "--delete", "topic")
+        try await clone.client.push(at: clone.url)
+        #expect(try await remote.git("branch", "--list", "topic").contains("topic"))
+        #expect(try await clone.client.status(at: clone.url).upstream == "origin/topic")
+    }
+
     @Test func aPushWithItsUpstreamSendsTheCommits() async throws {
         let (remote, clone) = try await remoteAndClone()
         clone.write("mine.txt", "y\n")
@@ -129,13 +156,13 @@ import Testing
         let runner = StubRunner()
         runner.answers = [
             CommandResult(exitCode: 0, stdout: Data("--mirror\n".utf8)),
-            CommandResult(exitCode: 128, stderr: "fatal: no upstream configured for branch '--mirror'\n"),
+            CommandResult(exitCode: 0, stdout: Data("\n".utf8)),   // no upstream
             CommandResult(exitCode: 1),
         ]
         try await runner.client.push(at: URL(filePath: "/tmp/r"))
         #expect(runner.calls.map(\.arguments) == [
             ["-C", "/tmp/r", "branch", "--show-current"],
-            ["-C", "/tmp/r", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+            ["-C", "/tmp/r", "for-each-ref", "--format=%(if:equals=[gone])%(upstream:track)%(then)%(else)%(upstream:remoteref)%(end)", "refs/heads/--mirror"],
             ["-C", "/tmp/r", "config", "--get", "core.sshCommand"],
             ["-C", "/tmp/r", "-c", "core.sshCommand=ssh -o BatchMode=yes", "push", "--set-upstream", "origin", "HEAD"],
         ])
