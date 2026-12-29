@@ -17,6 +17,8 @@ final class StubRunner: CommandRunner, @unchecked Sendable {
     var answers: [CommandResult] = []
 
     var calls: [Call] { lock.withLock { recorded } }
+    /// A client of this stub, as if git were /usr/bin/git.
+    var client: GitCommandLine { GitCommandLine(runner: self, locateGit: { "/usr/bin/git" }) }
 
     func run(_ executable: String, _ arguments: [String], input: Data, timeout: TimeInterval) async throws -> CommandResult {
         let queued = lock.withLock {
