@@ -16,6 +16,8 @@ import Testing
         let client = GitCommandLine(runner: runner, locateGit: { "/usr/bin/git" }, settings: Git.Settings(timeout: 1, longTimeout: 2))
         let folder = URL(filePath: "/tmp/r")
         _ = try await client.status(at: folder)                // 1
+        _ = try await client.branches(at: folder)              // names 1, commits 1
+        _ = try await client.commits(at: folder)               // 1
         _ = try await client.run(["gc"], at: folder)           // 1
         try await client.stage(["a.txt"], at: folder)          // top folder 1, add 1
         _ = try await client.currentBranch(at: folder)         // 1
@@ -24,7 +26,7 @@ import Testing
         try await client.fetch(at: folder)                     // SSH setting 1, fetch 2
         try await client.pull(at: folder)                      // SSH setting 1, pull 2
         try await client.push(at: folder)                      // branch 1, upstream 1, SSH setting 1, push 2
-        #expect(runner.calls.map(\.timeout) == [1, 1, 1, 1, 1, 1, 2, 2, 1, 2, 1, 2, 1, 1, 1, 2])
+        #expect(runner.calls.map(\.timeout) == [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 2, 1, 2, 1, 1, 1, 2])
     }
 
     @Test func theClientKeepsItsSettings() throws {

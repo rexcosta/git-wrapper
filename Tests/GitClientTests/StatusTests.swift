@@ -59,9 +59,11 @@ import Testing
         #expect(status.untracked == ["-n"])
     }
 
-    @Test func theCurrentBranchIsRead() async throws {
+    @Test func theCurrentBranchAndTheBranchesAreRead() async throws {
         let repository = try await TestRepository.make()
+        _ = try await repository.git("branch", "feature/x")
         #expect(try await repository.client.currentBranch(at: repository.url) == "main")
+        #expect(try await repository.client.branches(at: repository.url).map(\.name) == ["feature/x", "main"])
         _ = try await repository.git("-c", "advice.detachedHead=false", "checkout", "--detach")
         #expect(try await repository.client.currentBranch(at: repository.url) == nil)
     }

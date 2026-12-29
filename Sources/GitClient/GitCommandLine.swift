@@ -42,6 +42,46 @@ struct GitCommandLine: Git.Client {
         return name.isEmpty ? nil : name
     }
 
+    func branches(at directory: URL) async throws(Git.Error) -> [Git.Branch] {
+        try await branches(in: "refs/heads/", at: directory)
+    }
+
+    func remoteBranches(at directory: URL) async throws(Git.Error) -> [Git.Branch] {
+        try await branches(in: "refs/remotes/", at: directory)
+    }
+
+    private func branches(in folder: String, at directory: URL) async throws(Git.Error) -> [Git.Branch] {
+        let output = try await run(["for-each-ref", "--format=\(Git.Branch.format)", folder], at: directory)
+        let lines = String(decoding: output, as: UTF8.self).split(separator: "\n")
+        // Without an id to read, `git log` would show what is checked out.
+        guard !lines.isEmpty else { return [] }
+        // The commits come from `git log`, as in `commits`. `for-each-ref` has them too, but gives a message in the
+        // encoding it was written in, and takes it apart by other rules.
+        let ids = lines.map { $0.prefix { $0 != "\0" } + "\n" }.joined()
+        let commits = try await log(["--no-walk=unsorted", "--stdin"], input: Data(ids.utf8), at: directory)
+        let byID = Dictionary(commits.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return lines.compactMap { Git.Branch(line: $0, commits: byID) }
+    }
+
+    func commits(on name: String?, limit: Int, at directory: URL) async throws(Git.Error) -> [Git.Commit] {
+        // For git, a negative limit is no limit, and one of more than 32 bits is an error.
+        var arguments = limit < Int32.max ? ["--max-count=\(max(limit, 0))"] : []
+        // Here, a name that starts with "-" is no option, and with "--" after it, it is no file either.
+        if let name { arguments += ["--end-of-options", name] }
+        do {
+            return try await log(arguments + ["--"], at: directory)
+        } catch .failed(let words, _) where words.hasSuffix("does not have any commits yet") {
+            return []
+        }
+    }
+
+    /// Reads commits, whatever the person's settings are: with `log.showSignature`, git would print more lines, and
+    /// with `i18n.logOutputEncoding`, other text than UTF-8.
+    private func log(_ arguments: [String], input: Data = Data(), at directory: URL) async throws(Git.Error) -> [Git.Commit] {
+        let options = ["-z", "--no-show-signature", "--encoding=UTF-8", "--format=\(Git.Commit.format)"]
+        return try await Git.Commit.list(from: run(["log"] + options + arguments, input: input, at: directory))
+    }
+
     func checkout(branch: String, at directory: URL) async throws(Git.Error) {
         // Checked first: a name that starts with "-" would be read as an option, and git refuses it here.
         _ = try await run(["check-ref-format", "--branch", branch], at: directory)
